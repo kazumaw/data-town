@@ -3,7 +3,7 @@
 import { supabase } from "./supabase.js";
 import { openPanel, closePanel } from "./panels.js";
 import { createTownGraph } from "./graph.js";
-import { COLLAB_EDGES, DEPT_META, EMPLOYEES, FEATURES, collabsOf, employeeById, reportsOf } from "./org.js";
+import { COLLAB_EDGES, DEPT_META, EMPLOYEES, FEATURES, collabsOf, employeeById, normalizeStats, reportsOf, statsDeptNameZh } from "./org.js";
 
 const host = document.getElementById("town");
 const tip = document.getElementById("tip");
@@ -13,7 +13,7 @@ async function loadStats() {
   try {
     const r = await fetch("/api/stats");
     if (!r.ok) throw new Error();
-    return await r.json();
+    return normalizeStats(await r.json());
   } catch {
     return { departments: [], total_cards: 0, tasks_7d: 0 };
   }
@@ -26,14 +26,14 @@ function featurePayload(node) {
 
 function deptPayloadFromNode(node, graph) {
   if (node.kind === "stats") {
-    return { kind: "dept", code: node.code, label: node.statsLabel || `${node.name}｜${node.cards || 0} 張卡｜7 天內 ${node.busy || 0} 次更新` };
+    return { kind: "dept", code: node.code, label: node.statsLabel || `${statsDeptNameZh(node)}｜${node.cards || 0} 張卡｜7 天內 ${node.busy || 0} 次更新` };
   }
   const deptId = node.dept;
   const agg = graph.statsForDept(deptId);
   const primaryCode = { mkt: "marketing", adm: "general", core: "course", vid: "marketing", bd: "general" }[deptId];
   const primary = agg?.rows?.find((d) => d.code === primaryCode) ?? agg?.rows?.[0];
   if (primary) {
-    return { kind: "dept", code: primary.code, label: `${primary.name_zh}｜${primary.cards} 張卡｜7 天內 ${primary.busy_7d} 次更新` };
+    return { kind: "dept", code: primary.code, label: `${statsDeptNameZh(primary)}｜${primary.cards} 張卡｜7 天內 ${primary.busy_7d} 次更新` };
   }
   return { kind: "dept", code: deptId, label: `${DEPT_META[deptId]?.label || node.name}｜尚無知識庫部門數字` };
 }

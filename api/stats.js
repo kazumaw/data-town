@@ -1,5 +1,19 @@
 // 小鎮看板的公開數字（每個部門幾張卡、最近 7 天多忙）。只回數字，不回卡片標題或內容。
 // 用一組只有 read 權限的通行碼（Vercel 環境變數 TOWN_VIEWER_TOKEN）去問中央知識庫，通行碼不會送到瀏覽器。
+const STATS_DEPT_NAME_ZH = {
+  marketing: "行銷",
+  course: "課程",
+  service: "客服",
+  general: "總務",
+};
+
+function statsDeptNameZh(dept) {
+  const given = typeof dept?.name_zh === "string" ? dept.name_zh.trim() : "";
+  if (given && given !== "undefined") return given;
+  const code = typeof dept?.code === "string" ? dept.code.trim() : "";
+  return STATS_DEPT_NAME_ZH[code] || code || "知識庫部門";
+}
+
 export default async function handler(req, res) {
   const url = process.env.KNOWLEDGE_MCP_URL;
   const token = (process.env.TOWN_VIEWER_TOKEN ?? "").trim();
@@ -24,7 +38,7 @@ export default async function handler(req, res) {
       tasks_7d: Number(s.tasks_7d) || 0,
       departments: (s.departments ?? []).map((d) => ({
         code: d.code,
-        name_zh: d.name_zh,
+        name_zh: statsDeptNameZh(d),
         cards: Number(d.cards) || 0,
         busy_7d: Number(d.busy_7d) || 0,
       })),

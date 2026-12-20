@@ -1,5 +1,5 @@
 // 2D 力導向網路圖：HiDPI canvas、拖曳、平移、縮放、部門篩選、協作虛線與派工脈衝。
-import { COLLAB_EDGES, DEPT_META, EMPLOYEES, FEATURE_LINKS, FEATURES, STATS_DEPT_MAP } from "./org.js";
+import { COLLAB_EDGES, DEPT_META, EMPLOYEES, FEATURE_LINKS, FEATURES, STATS_DEPT_MAP, normalizeStats, statsDeptNameZh } from "./org.js";
 
 const FONT = 'system-ui, "PingFang TC", "Noto Sans TC", sans-serif';
 
@@ -110,10 +110,11 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
     (state.stats.departments ?? []).forEach((d, i) => {
       const id = `stats_${d.code}`;
       const old = prev.get(id);
-      const mapped = STATS_DEPT_MAP[d.code] || STATS_DEPT_MAP[d.name_zh];
+      const name = statsDeptNameZh(d);
+      const mapped = STATS_DEPT_MAP[d.code] || STATS_DEPT_MAP[name];
       const pos = old ?? seedPosition({ id, kind: "stats", dept: mapped || "stats" }, i, 4);
       next.push({
-        id, name: d.name_zh, dept: mapped || "stats", kind: "stats", code: d.code,
+        id, name, dept: mapped || "stats", kind: "stats", code: d.code,
         cards: Number(d.cards) || 0, busy_7d: Number(d.busy_7d) || 0,
         x: pos.x, y: pos.y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, radius: radiusFor({ kind: "stats" }),
       });
@@ -124,7 +125,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
   }
 
   function statsForDept(deptId) {
-    const rows = (state.stats.departments ?? []).filter((d) => (STATS_DEPT_MAP[d.code] || STATS_DEPT_MAP[d.name_zh]) === deptId);
+    const rows = (state.stats.departments ?? []).filter((d) => (STATS_DEPT_MAP[d.code] || STATS_DEPT_MAP[statsDeptNameZh(d)]) === deptId);
     if (!rows.length) return null;
     return {
       cards: rows.reduce((s, d) => s + (d.cards || 0), 0),
@@ -185,7 +186,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
     if (n.id === "gm") return true;
     if (n.kind === "feature") return false;
     if (n.kind === "stats") {
-      const mapped = STATS_DEPT_MAP[n.code] || STATS_DEPT_MAP[n.name];
+      const mapped = STATS_DEPT_MAP[n.code] || STATS_DEPT_MAP[statsDeptNameZh(n)];
       return !mapped || mapped === state.filter;
     }
     return n.dept === state.filter;
@@ -429,7 +430,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#e8ecf4";
-        const label = n.kind === "feature" ? n.name.split("｜")[0] : n.name;
+        const label = n.kind === "feature" ? n.name.split("｜")[0] : (n.name || "");
         ctx.fillText(label, n.x, n.y + n.radius + 5);
       }
       ctx.restore();
@@ -532,7 +533,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
 
   return {
     setStats(stats) {
-      state.stats = stats || { departments: [], total_cards: 0, tasks_7d: 0 };
+      state.stats = normalizeStats(stats);
       rebuildNodes(true);
     },
     setFilter(filter) { state.filter = filter; },

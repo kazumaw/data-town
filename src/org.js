@@ -98,6 +98,38 @@ export const STATS_DEPT_MAP = {
   總務: "adm",
 };
 
+// /api/stats 可能只回部門代碼、不帶 name_zh；這裡補上繁中名稱，未知代碼也不會變成 undefined。
+export const STATS_DEPT_NAME_ZH = {
+  marketing: "行銷",
+  course: "課程",
+  service: "客服",
+  general: "總務",
+};
+
+export function statsDeptNameZh(dept) {
+  for (const key of ["name_zh", "name"]) {
+    const given = typeof dept?.[key] === "string" ? dept[key].trim() : "";
+    if (given && given !== "undefined") return given;
+  }
+  const code = typeof dept?.code === "string" ? dept.code.trim() : "";
+  return STATS_DEPT_NAME_ZH[code] || code || "知識庫部門";
+}
+
+export function normalizeStats(stats) {
+  const src = stats && typeof stats === "object" ? stats : {};
+  return {
+    total_cards: Number(src.total_cards) || 0,
+    tasks_7d: Number(src.tasks_7d) || 0,
+    departments: (src.departments ?? []).map((d) => ({
+      ...d,
+      code: d?.code,
+      name_zh: statsDeptNameZh(d),
+      cards: Number(d?.cards) || 0,
+      busy_7d: Number(d?.busy_7d) || 0,
+    })),
+  };
+}
+
 export function employeeById(id) {
   return EMPLOYEES.find((e) => e.id === id);
 }
