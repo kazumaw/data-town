@@ -1,10 +1,11 @@
 // 2D 力導向網路圖：HiDPI canvas、拖曳、平移、縮放、部門篩選、協作虛線與派工脈衝。
-import { COLLAB_EDGES, DEPT_META, EMPLOYEES, FEATURE_LINKS, FEATURES, STATS_DEPT_MAP, normalizeStats, statsDeptNameZh } from "./org.js";
+import { COLLAB_EDGES, DEPT_META, DEPT_ORDER, EMPLOYEES, FEATURE_LINKS, FEATURES, STATS_DEPT_MAP, TOWERS, normalizeStats, statsDeptNameZh } from "./org.js";
 
 const FONT = 'system-ui, "PingFang TC", "Noto Sans TC", sans-serif';
 
 function radiusFor(node) {
-  if (node.kind === "feature") return node.key === "kb" ? 22 : 16;
+  if (node.kind === "feature") return 16;
+  if (node.kind === "tower") return node.key === "kb" ? 22 : 18;
   if (node.kind === "stats") return 14;
   if (node.tier === 0) return 24;
   if (node.tier === 1) return 18;
@@ -63,12 +64,17 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
     const cx = state.width / 2;
     const cy = state.height / 2 + 12;
     const scale = Math.min(1, Math.max(0.55, state.width / 1100));
-    const deptAngles = { core: -Math.PI / 2, mkt: -0.2, vid: 2.25, bd: 1.05, adm: -2.3, feature: Math.PI / 2, stats: 0.4 };
+    const deptAngles = { executive: -Math.PI / 2, marketing: -0.2, video: 2.25, bizdev: 1.05, admin: -2.3, feature: Math.PI / 2, tower: -0.9, stats: 0.4 };
     if (node.kind === "employee" && node.tier === 0) return { x: cx, y: cy };
     if (node.kind === "feature") {
       const i = FEATURES.findIndex((f) => `feat_${f.key}` === node.id);
       const a = -Math.PI * 0.85 + (i / Math.max(FEATURES.length - 1, 1)) * Math.PI * 1.7;
       return { x: cx + Math.cos(a) * 150 * scale, y: cy + Math.sin(a) * 70 * scale - 90 * scale };
+    }
+    if (node.kind === "tower") {
+      const i = TOWERS.findIndex((t) => `tower_${t.key}` === node.id);
+      const a = Math.PI * 0.15 + (i / Math.max(TOWERS.length - 1, 1)) * Math.PI * 0.7;
+      return { x: cx + Math.cos(a) * 210 * scale, y: cy + Math.sin(a) * 150 * scale + 40 * scale };
     }
     if (node.kind === "stats") {
       const mapped = node.dept && node.dept !== "stats" ? node.dept : null;
@@ -81,7 +87,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
     const siblings = EMPLOYEES.filter((e) => e.dept === node.dept && e.tier === 2);
     const idx = Math.max(0, siblings.findIndex((e) => e.id === node.id));
     const spread = (idx - (siblings.length - 1) / 2) * 0.22;
-    const dist = (node.dept === "core" ? 120 : 250 + (idx % 3) * 18) * scale;
+    const dist = (node.dept === "executive" ? 120 : 250 + (idx % 3) * 18) * scale;
     return { x: cx + Math.cos(base + spread) * dist, y: cy + Math.sin(base + spread) * dist * 0.82 };
   }
 
@@ -107,11 +113,21 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
         x: pos.x, y: pos.y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, radius: radiusFor({ kind: "feature", key: f.key }),
       });
     });
+    TOWERS.forEach((t, i) => {
+      const id = `tower_${t.key}`;
+      const old = prev.get(id);
+      const pos = old ?? seedPosition({ id, kind: "tower", key: t.key }, i, TOWERS.length);
+      next.push({
+        id, name: t.name, dept: t.key, kind: "tower", key: t.key, need: t.need, color: t.color,
+        x: pos.x, y: pos.y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, radius: radiusFor({ kind: "tower", key: t.key }),
+      });
+    });
     (state.stats.departments ?? []).forEach((d, i) => {
+      const mapped = STATS_DEPT_MAP[d.code] || STATS_DEPT_MAP[statsDeptNameZh(d)];
+      if (mapped && mapped !== "stats") return;
       const id = `stats_${d.code}`;
       const old = prev.get(id);
       const name = statsDeptNameZh(d);
-      const mapped = STATS_DEPT_MAP[d.code] || STATS_DEPT_MAP[name];
       const pos = old ?? seedPosition({ id, kind: "stats", dept: mapped || "stats" }, i, 4);
       next.push({
         id, name, dept: mapped || "stats", kind: "stats", code: d.code,
@@ -146,14 +162,17 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
         n.cards = 0;
       }
     }
-    for (const deptId of ["core", "mkt", "vid", "bd", "adm"]) {
+    for (const deptId of [...DEPT_ORDER, "social-tower", "sop", "kb"]) {
       const agg = statsForDept(deptId);
       if (!agg) continue;
-      const targets = nodes.filter((n) => n.kind === "employee" && n.dept === deptId && (n.tier === 0 || n.tier === 1));
+      const targets = nodes.filter((n) => (
+        (n.kind === "employee" && n.dept === deptId && (n.tier === 0 || n.tier === 1))
+        || (n.kind === "tower" && n.key === deptId)
+      ));
       for (const n of targets) {
         n.cards = agg.cards;
         n.busy = agg.busy_7d;
-        n.statsLabel = `${DEPT_META[deptId].label}｜${agg.cards} 張卡｜7 天內 ${agg.busy_7d} 次更新`;
+        n.statsLabel = `${DEPT_META[deptId]?.label || n.name}｜${agg.cards} 張卡｜7 天內 ${agg.busy_7d} 次更新`;
       }
     }
   }
@@ -182,9 +201,11 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
 
   function isVisible(n) {
     if (state.filter === "all") return true;
-    if (state.filter === "feature") return n.kind === "feature" || n.id === "gm";
+    if (state.filter === "feature") return n.kind === "feature" || n.kind === "tower" || n.id === "gm";
+    if (state.filter === "tower") return n.kind === "tower" || n.id === "gm";
     if (n.id === "gm") return true;
     if (n.kind === "feature") return false;
+    if (n.kind === "tower") return n.key === state.filter;
     if (n.kind === "stats") {
       const mapped = STATS_DEPT_MAP[n.code] || STATS_DEPT_MAP[statsDeptNameZh(n)];
       return !mapped || mapped === state.filter;
@@ -253,7 +274,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
       const dx = e.target.x - e.source.x;
       const dy = e.target.y - e.source.y;
       const dist = Math.hypot(dx, dy) || 1;
-      const target = e.kind === "feature" ? 168 : e.source.tier === 0 && e.target.tier === 1 ? 150 : e.target.dept === "mkt" ? 112 : 98;
+      const target = e.kind === "feature" ? 168 : e.source.tier === 0 && e.target.tier === 1 ? 150 : e.target.dept === "marketing" ? 112 : 98;
       const k = e.kind === "feature" ? 0.018 : 0.03;
       const stretch = (dist - target) * k;
       const fx = (dx / dist) * stretch;
@@ -276,11 +297,11 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
     }
     const compact = state.width < 720;
     const padX = compact ? 28 : 56;
-    const padTop = 72;
+    const padTop = 108;
     const padBottom = compact ? 250 : 168;
     for (const n of nodes) {
       if (state.draggingId === n.id) { n.vx = 0; n.vy = 0; continue; }
-      const pull = n.tier === 0 ? 0.02 : n.kind === "feature" ? 0.01 : 0.006;
+      const pull = n.tier === 0 ? 0.02 : n.kind === "feature" || n.kind === "tower" ? 0.01 : 0.006;
       n.vx += (cx - n.x) * pull;
       n.vy += (cy - n.y) * pull;
       n.vx *= 0.84;
@@ -373,7 +394,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
       const inFocus = !neighborSet || neighborSet.has(n.id);
       const selected = n.id === state.selectedId;
       const hovered = n.id === state.hoverId;
-      const color = n.kind === "feature" ? n.color : DEPT_META[n.dept]?.color || "#94a3b8";
+      const color = n.kind === "feature" || n.kind === "tower" ? n.color : DEPT_META[n.dept]?.color || "#94a3b8";
       ctx.save();
       ctx.globalAlpha = !vis ? 0.12 : inFocus ? 1 : 0.28;
 
@@ -391,7 +412,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
         ctx.fill();
       }
       ctx.beginPath();
-      if (n.kind === "feature") {
+      if (n.kind === "feature" || n.kind === "tower") {
         const s = n.radius;
         ctx.roundRect(n.x - s, n.y - s, s * 2, s * 2, 6);
       } else {
@@ -426,7 +447,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
           : (n.tier <= 1 || n.kind !== "employee" || inFocus || state.zoom >= 1.1 || state.filter !== "all")
       );
       if (showLabel) {
-        ctx.font = n.tier === 0 || n.kind === "feature" ? `600 12px ${FONT}` : `500 11px ${FONT}`;
+        ctx.font = n.tier === 0 || n.kind === "feature" || n.kind === "tower" ? `600 12px ${FONT}` : `500 11px ${FONT}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.fillStyle = "#e8ecf4";
@@ -447,7 +468,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
 
   function tooltipFor(n) {
     if (!n) return "";
-    if (n.kind === "feature") return n.name;
+    if (n.kind === "feature" || n.kind === "tower") return n.statsLabel || n.name;
     if (n.kind === "stats" || n.statsLabel) return n.statsLabel || `${n.name}｜${n.cards || 0} 張卡｜7 天內 ${n.busy || 0} 次更新`;
     const dept = DEPT_META[n.dept]?.label ?? "";
     return `${n.name}｜${dept}`;
@@ -536,6 +557,7 @@ export function createTownGraph({ host, tip, onSelect, onHover }) {
       state.stats = normalizeStats(stats);
       rebuildNodes(true);
     },
+    reloadOrg() { rebuildNodes(false); },
     setFilter(filter) { state.filter = filter; },
     setShowCollab(v) { state.showCollab = v; },
     setShowPulses(v) { state.showPulses = v; },
